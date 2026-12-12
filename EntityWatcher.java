@@ -3,6 +3,8 @@ package com.example.watcher;
 import net.minecraft.block.BlockStandingSign;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.EntityCreature;
+import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.ai.EntityAISwimming;
 import net.minecraft.entity.ai.EntityAIWatchClosest;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
@@ -20,12 +22,26 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import java.util.UUID;
 
 public class EntityWatcher extends EntityCreature {
     private static final int MESSAGES = 5;
     private int age;
     private int seen;
     private boolean signPlaced;
+    // player being followed from behind, null for a normal watcher
+    private UUID stalkTarget;
+
+    public void stalk(EntityPlayer player) {
+        stalkTarget = player.getUniqueID();
+    }
+
+    @Override
+    protected void applyEntityAttributes() {
+        super.applyEntityAttributes();
+        getEntityAttribute(SharedMonsterAttributes.MOVEMENT_SPEED).setBaseValue(0.3D);
+        getEntityAttribute(SharedMonsterAttributes.FOLLOW_RANGE).setBaseValue(48.0D);
+    }
 
     public EntityWatcher(World world) {
         super(world);
@@ -34,6 +50,7 @@ public class EntityWatcher extends EntityCreature {
 
     @Override
     protected void initEntityAI() {
+        tasks.addTask(0, new EntityAISwimming(this));
         tasks.addTask(1, new EntityAIWatchClosest(this, EntityPlayer.class, 96F, 1.0F));
     }
 
@@ -41,11 +58,12 @@ public class EntityWatcher extends EntityCreature {
     public void onLivingUpdate() {
         super.onLivingUpdate();
         if (world.isRemote || isDead) return;
+        if (stalkTarget != null) { follow(); return; }
         if (++age > 20 * 60) { vanish(); return; }
 
         EntityPlayer p = world.getClosestPlayerToEntity(this, 128);
         if (p == null) return;
-        if (!signPlaced && age > 10) signPlaced = placeSign(p);
+        if (!signPlaced && age > 10) signPlaced = placeSign(p, "sign.watcher." + rand.nextInt(MESSAGES));
         if (age < 100) return;
 
         Vec3d toMe = new Vec3d(posX - p.posX,
@@ -56,7 +74,35 @@ public class EntityWatcher extends EntityCreature {
         if (seen > 30 || getDistance(p) < 12) vanish();
     }
 
-    private boolean placeSign(EntityPlayer p) {
+    private void follow() {
+        EntityPlayer p = world.getPlayerEntityByUUID(stalkTarget);
+        if (p == null || !p.isEntityAlive()) { setDead(); return; }
+        age++;
+
+        double yaw = Math.toRadians(p.rotationYaw);
+        double dx = posX - p.posX, dz = posZ - p.posZ;
+        double flat = Math.max(0.01, Math.sqrt(dx * dx + dz * dz));
+        double dot = (-Math.sin(yaw) * dx + Math.cos(yaw) * dz) / flat;
+
+        if (age > 10 && dot > 0.5 && p.canEntityBeSeen(this)) {
+            // noticed: freeze for half a second, then disappear
+            getNavigator().setPath(null, 0);
+            if (++seen > 10) vanish();
+            return;
+        }
+
+        float distance = getDistance(p);
+        if (distance > 24 && age % 20 == 0) {
+            BlockPos pos = SummonMessage.findBehind((WorldServer) world, p, this);
+            if (pos != null) getNavigator().setPath(null, 0);
+        } else if (distance < 3) {
+            getNavigator().setPath(null, 0);
+        } else if (age % 10 == 0) {
+            getNavigator().tryMoveToEntityLiving(p, 1.0D);
+        }
+    }
+
+    private boolean placeSign(EntityPlayer p, String key) {
         for (int i = 0; i < 20; i++) {
             BlockPos base = new BlockPos(this).add(rand.nextInt(5) - 2, 0, rand.nextInt(5) - 2);
             for (int dy = 2; dy >= -3; dy--) {
@@ -73,9 +119,8 @@ public class EntityWatcher extends EntityCreature {
                 TileEntity te = world.getTileEntity(pos);
                 if (te instanceof TileEntitySign) {
                     TileEntitySign sign = (TileEntitySign) te;
-                    int msg = rand.nextInt(MESSAGES);
                     for (int line = 0; line < 4; line++) {
-                        sign.signText[line] = new TextComponentTranslation("sign.watcher." + msg + "." + line);
+                        sign.signText[line] = new TextComponentTranslation(key + "." + line);
                     }
                     sign.markDirty();
                     IBlockState state = world.getBlockState(pos);
@@ -88,6 +133,10 @@ public class EntityWatcher extends EntityCreature {
     }
 
     private void vanish() {
+        if (stalkTarget != null) {
+            EntityPlayer p = world.getPlayerEntityByUUID(stalkTarget);
+            if (p != null) placeSign(p, "sign.watcher.stalk");
+        }
         ((WorldServer) world).spawnParticle(EnumParticleTypes.SMOKE_LARGE,
                 posX, posY + 1, posZ, 40, 0.3, 0.8, 0.3, 0.02);
         world.playSound(null, posX, posY, posZ, SoundEvents.ENTITY_ENDERMEN_TELEPORT,
@@ -98,6 +147,8 @@ public class EntityWatcher extends EntityCreature {
     @Override
     public boolean attackEntityFrom(DamageSource source, float amount) {
         if (source == DamageSource.OUT_OF_WORLD) return super.attackEntityFrom(source, amount);
+        // a follower ignores falls, cactuses and so on
+        if (stalkTarget != null && source.getTrueSource() == null) return false;
         if (!world.isRemote && !isDead) vanish();
         return false;
     }
@@ -112,6 +163,7 @@ public class EntityWatcher extends EntityCreature {
         super.writeEntityToNBT(tag);
         tag.setInteger("WatcherAge", age);
         tag.setBoolean("SignPlaced", signPlaced);
+        if (stalkTarget != null) tag.setUniqueId("Stalk", stalkTarget);
     }
 
     @Override
@@ -119,5 +171,6 @@ public class EntityWatcher extends EntityCreature {
         super.readEntityFromNBT(tag);
         age = tag.getInteger("WatcherAge");
         signPlaced = tag.getBoolean("SignPlaced");
+        if (tag.hasUniqueId("Stalk")) stalkTarget = tag.getUniqueId("Stalk");
     }
 }

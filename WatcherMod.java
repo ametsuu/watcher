@@ -74,15 +74,20 @@ public class WatcherMod {
         private static final KeyBinding SUMMON =
                 new KeyBinding("key.watcher.summon", Keyboard.KEY_G, "key.categories.watcher");
 
+        private static final KeyBinding STALK =
+                new KeyBinding("key.watcher.stalk", Keyboard.KEY_HOME, "key.categories.watcher");
+
         @SubscribeEvent
         public static void onKey(InputEvent.KeyInputEvent e) {
-            if (SUMMON.isPressed()) NETWORK.sendToServer(new SummonMessage());
+            if (SUMMON.isPressed()) NETWORK.sendToServer(new SummonMessage(false));
+            if (STALK.isPressed()) NETWORK.sendToServer(new SummonMessage(true));
         }
 
         @SubscribeEvent
         public static void registerRender(ModelRegistryEvent e) {
             RenderingRegistry.registerEntityRenderingHandler(EntityWatcher.class, RenderWatcher::new);
             ClientRegistry.registerKeyBinding(SUMMON);
+            ClientRegistry.registerKeyBinding(STALK);
         }
     }
 }
