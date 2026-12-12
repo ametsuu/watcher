@@ -13,9 +13,11 @@ jobs:
           J=src/main/java/com/example/watcher
           R=src/main/resources
           A=$R/assets/watcher
-          mkdir -p $J $A/lang $A/textures/entity
+          mkdir -p $J $A/lang $A/textures/entity $A/sounds
           mv *.java $J/
           mv *.lang $A/lang/
+          mv *.ogg $A/sounds/
+          mv sounds.json $A/
           mv watcher.png $A/textures/entity/
           mv mcmod.info pack.mcmeta $R/
           curl -fL -o mdk.zip https://maven.minecraftforge.net/net/minecraftforge/forge/1.12.2-14.23.5.2860/forge-1.12.2-14.23.5.2860-mdk.zip
