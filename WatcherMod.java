@@ -3,6 +3,7 @@ package com.example.watcher;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.client.event.ModelRegistryEvent;
@@ -30,9 +31,18 @@ public class WatcherMod {
 
     public static final SimpleNetworkWrapper NETWORK = NetworkRegistry.INSTANCE.newSimpleChannel(ID);
 
+    public static final SoundEvent GLITCH = new SoundEvent(new ResourceLocation(ID, "glitch"))
+            .setRegistryName(new ResourceLocation(ID, "glitch"));
+
+    @SubscribeEvent
+    public static void registerSound(RegistryEvent.Register<SoundEvent> e) {
+        e.getRegistry().register(GLITCH);
+    }
+
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent e) {
         NETWORK.registerMessage(SummonMessage.Handler.class, SummonMessage.class, 0, Side.SERVER);
+        NETWORK.registerMessage(HauntMessage.Handler.class, HauntMessage.class, 1, Side.CLIENT);
     }
 
     @SubscribeEvent
@@ -77,10 +87,14 @@ public class WatcherMod {
         private static final KeyBinding STALK =
                 new KeyBinding("key.watcher.stalk", Keyboard.KEY_HOME, "key.categories.watcher");
 
+        private static final KeyBinding HAUNT =
+                new KeyBinding("key.watcher.haunt", Keyboard.KEY_INSERT, "key.categories.watcher");
+
         @SubscribeEvent
         public static void onKey(InputEvent.KeyInputEvent e) {
-            if (SUMMON.isPressed()) NETWORK.sendToServer(new SummonMessage(false));
-            if (STALK.isPressed()) NETWORK.sendToServer(new SummonMessage(true));
+            if (SUMMON.isPressed()) NETWORK.sendToServer(new SummonMessage(0));
+            if (STALK.isPressed()) NETWORK.sendToServer(new SummonMessage(1));
+            if (HAUNT.isPressed()) NETWORK.sendToServer(new SummonMessage(2));
         }
 
         @SubscribeEvent
@@ -88,6 +102,7 @@ public class WatcherMod {
             RenderingRegistry.registerEntityRenderingHandler(EntityWatcher.class, RenderWatcher::new);
             ClientRegistry.registerKeyBinding(SUMMON);
             ClientRegistry.registerKeyBinding(STALK);
+            ClientRegistry.registerKeyBinding(HAUNT);
         }
     }
 }

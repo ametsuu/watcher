@@ -19,6 +19,7 @@ import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
@@ -31,6 +32,38 @@ public class EntityWatcher extends EntityCreature {
     private boolean signPlaced;
     // player being followed from behind, null for a normal watcher
     private UUID stalkTarget;
+
+    private static final String[] PHRASES = {
+            "I was in so much pain.",
+            "I couldn't live with it.",
+            "You have to be held accountable.",
+            "How does it feel to live with that?",
+            "You're an animal."
+    };
+    // player frozen in front of this watcher
+    private UUID hauntTarget;
+    private int hauntTicks;
+    private String nick = "";
+
+    public void haunt(EntityPlayer player) {
+        hauntTarget = player.getUniqueID();
+        setNoGravity(true);
+        String symbols = "abcdefghkmnpqrstuvwxyzABCDEFGHKLMNPQRSTUVWXYZ0123456789#$%&@!?*";
+        StringBuilder name = new StringBuilder();
+        for (int i = 0; i < 9; i++) name.append(symbols.charAt(rand.nextInt(symbols.length())));
+        nick = name.toString();
+    }
+
+    private void speak() {
+        EntityPlayer p = world.getPlayerEntityByUUID(hauntTarget);
+        if (p == null || !p.isEntityAlive()) { setDead(); return; }
+        hauntTicks++;
+        int index = hauntTicks / 20 - 1;
+        if (hauntTicks % 20 == 0 && index < PHRASES.length) {
+            p.sendMessage(new TextComponentString("<" + nick + "> " + PHRASES[index]));
+        }
+        if (hauntTicks >= 140) vanish();
+    }
 
     public void stalk(EntityPlayer player) {
         stalkTarget = player.getUniqueID();
@@ -58,6 +91,7 @@ public class EntityWatcher extends EntityCreature {
     public void onLivingUpdate() {
         super.onLivingUpdate();
         if (world.isRemote || isDead) return;
+        if (hauntTarget != null) { speak(); return; }
         if (stalkTarget != null) { follow(); return; }
         if (++age > 20 * 60) { vanish(); return; }
 
@@ -147,6 +181,7 @@ public class EntityWatcher extends EntityCreature {
     @Override
     public boolean attackEntityFrom(DamageSource source, float amount) {
         if (source == DamageSource.OUT_OF_WORLD) return super.attackEntityFrom(source, amount);
+        if (hauntTarget != null) return false;
         // a follower ignores falls, cactuses and so on
         if (stalkTarget != null && source.getTrueSource() == null) return false;
         if (!world.isRemote && !isDead) vanish();

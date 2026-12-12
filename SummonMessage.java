@@ -12,22 +12,23 @@ import net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler;
 import net.minecraftforge.fml.common.network.simpleimpl.MessageContext;
 
 public class SummonMessage implements IMessage {
-    private boolean behind;
+    // 0 = far away, 1 = behind, 2 = right in front
+    private int mode;
 
     public SummonMessage() {}
 
-    public SummonMessage(boolean behind) {
-        this.behind = behind;
+    public SummonMessage(int mode) {
+        this.mode = mode;
     }
 
     @Override
     public void fromBytes(ByteBuf buf) {
-        behind = buf.readBoolean();
+        mode = buf.readByte();
     }
 
     @Override
     public void toBytes(ByteBuf buf) {
-        buf.writeBoolean(behind);
+        buf.writeByte(mode);
     }
 
     public static class Handler implements IMessageHandler<SummonMessage, IMessage> {
@@ -35,7 +36,8 @@ public class SummonMessage implements IMessage {
         public IMessage onMessage(SummonMessage message, MessageContext ctx) {
             EntityPlayerMP player = ctx.getServerHandler().player;
             player.getServerWorld().addScheduledTask(() -> {
-                if (message.behind) summonBehind(player);
+                if (message.mode == 2) summonInFront(player);
+                else if (message.mode == 1) summonBehind(player);
                 else summon(player);
             });
             return null;
@@ -64,6 +66,20 @@ public class SummonMessage implements IMessage {
             }
         }
         p.sendStatusMessage(new TextComponentTranslation("msg.watcher.nospot"), true);
+    }
+
+    private static void summonInFront(EntityPlayerMP p) {
+        WorldServer w = p.getServerWorld();
+        EntityWatcher watcher = new EntityWatcher(w);
+        double yaw = Math.toRadians(p.rotationYaw);
+        float back = p.rotationYaw + 180;
+        watcher.setLocationAndAngles(p.posX - Math.sin(yaw) * 2, p.posY, p.posZ + Math.cos(yaw) * 2, back, 0);
+        watcher.rotationYawHead = back;
+        watcher.renderYawOffset = back;
+        for (EntityWatcher old : w.getEntities(EntityWatcher.class, x -> true)) old.setDead();
+        watcher.haunt(p);
+        w.spawnEntity(watcher);
+        WatcherMod.NETWORK.sendTo(new HauntMessage(watcher.getEntityId()), p);
     }
 
     private static void summonBehind(EntityPlayerMP p) {
